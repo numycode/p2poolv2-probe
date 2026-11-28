@@ -149,6 +149,7 @@
     </section>
 
     <section role="tabpanel" id="mining-panel" aria-labelledby="tab-mining" hidden>
+        <canvas id="rewards_chart"></canvas>
         <span style="color:#52d273">P2Pool hashrate</span> <span style="color:#f5a623">Bitcoin hashrate</span><br>
         <button id="plot_w" hidden>The graph still may be plotting. Click me to reload.</button>
         <span>Bitcoin difficulty hash rate vs. P2Poolv2 for the last two days</span>
@@ -343,6 +344,134 @@
             ctx.stroke();
         });
     }
+
+    async function plot_pie_chart(data, canvas, unit = "") {
+        if (!canvas) throw new Error("Canvas not found");
+
+        const ctx = canvas.getContext("2d");
+
+        const items = data
+            .filter(item => Number.isFinite(Number(item.value)) && Number(item.value) > 0)
+            .map((item, i) => ({
+                ...item,
+                value: Number(item.value),
+                color: item.color || `hsl(${hue_hash("", item.label || String(i))}, 65%, 50%)`
+            }))
+            .sort((a, b) => b.value - a.value);
+
+        const total = items.reduce((sum, item) => sum + item.value, 0);
+
+        if (!items.length || total <= 0) {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            return;
+        }
+
+        await new Promise(resolve =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve))
+        );
+
+        const width = canvas.parentElement.getBoundingClientRect().width;
+        if (!width) return;
+
+        const dpr = window.devicePixelRatio || 1;
+        const padding = 16;
+        const row_height = 26;
+
+        const side_by_side = width >= 550;
+        const pie_area = side_by_side ? width * 0.55 : width;
+        const legend_width = width - pie_area;
+
+        const columns = side_by_side
+            ? (legend_width >= 350 ? 2 : 1)
+            : 1;
+
+        const legend_rows = Math.ceil(items.length / columns);
+        const size = Math.min(pie_area, 550);
+
+        const height = side_by_side
+            ? Math.max(size, legend_rows * row_height + padding * 2)
+            : size + legend_rows * row_height + padding * 2;
+
+        canvas.style.display = "block";
+        canvas.style.width = "100%";
+        canvas.style.height = `${height}px`;
+
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, width, height);
+
+        const center_x = side_by_side ? pie_area / 2 : width / 2;
+        const center_y = size / 2;
+        const radius = Math.max(0, size / 2 - padding);
+
+        let start_angle = -Math.PI / 2;
+
+        items.forEach(item => {
+            const slice = (item.value / total) * Math.PI * 2;
+
+            ctx.beginPath();
+            ctx.moveTo(center_x, center_y);
+            ctx.arc(
+                center_x,
+                center_y,
+                radius,
+                start_angle,
+                start_angle + slice
+            );
+            ctx.closePath();
+
+            ctx.fillStyle = item.color;
+            ctx.fill();
+
+            start_angle += slice;
+        });
+
+        const legend_x = side_by_side ? pie_area + padding : padding;
+
+        const legend_y = side_by_side
+            ? Math.max(padding, (height - legend_rows * row_height) / 2)
+            : size + padding;
+
+        const column_width = side_by_side
+            ? (legend_width - padding * 2) / columns
+            : (width - padding * 2) / columns;
+
+        ctx.font = "12px 'Courier New'";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+
+        items.forEach((item, i) => {
+            const column = Math.floor(i / legend_rows);
+            const row = i % legend_rows;
+
+            const x = legend_x + column * column_width;
+            const y = legend_y + row * row_height;
+
+            ctx.fillStyle = item.color;
+            ctx.fillRect(x, y - 6, 12, 12);
+
+            ctx.fillStyle = getComputedStyle(canvas).color || "#888";
+
+            const percentage = (item.value / total * 100).toFixed(2);
+
+            const value = item.value.toLocaleString(undefined, {
+                maximumFractionDigits: 4
+            });
+
+            const label = `${item.label || "Unknown"} ${percentage}% ${value} ${unit}`;
+
+            ctx.fillText(
+                label,
+                x + 18,
+                y,
+                Math.max(0, column_width - 22)
+            );
+        });
+    }
+
+
 </script>
 
 <script> // ui
@@ -486,6 +615,7 @@
 <script type="module"> // statistics updates
     let ploted_hr = false;
     let ploted_map = false;
+    let pi_data;
     const bitcoin_hr = [];
     const sc_hr = [];
     async function get_updates() {
@@ -496,7 +626,6 @@
         const full_share = await api.get_json("/share?hash=" + candidates[0].blockhash + "&full=true");
         const metrics = await api.get_text("/metrics");
         const peers = await api.get_json("/peers")
-
 
         const sc_difficulty = to_difficulty(candidates[0].bits)
         const sc_hashrate = difficulty_to_hashrate(sc_difficulty, 10)
@@ -518,6 +647,16 @@
         document.getElementById('effort').innerHTML = '<span class="label">Effort: </span>' + ((wslb / bitcoin_difficulty) * 100).toFixed(2) + "%";
         document.getElementById('blocks_found').innerHTML = '<span class="label">Blocks found: </span>' + bbft;
 
+
+        pi_data = [...metrics.matchAll(
+            /coinbase_output\{index="(\d+)",address="([^"]+)"\}\s+([\d.]+)/g
+        )].map(m => ({
+            label: m[2].substring(0,32) + "...",
+            value: Number(m[3]/100000000),
+            color: `hsl(${hue_hash("", m[2])}, 50%, 50%)`
+        }));
+
+        pi_data.sort((a, b) => b.value - a.value);
 
         if (!ploted_hr) {
             for (let i = 40; i >= 0; i--) {
@@ -588,7 +727,7 @@
         document.getElementById('incoming_peers').innerHTML = '<span class="label">Incoming peers: </span>' + peer.inbound;
         document.getElementById('outgoing_peers').innerHTML = '<span class="label">Outgoing peers: </span>' + peer.outbound;
     }
-    function mining_render() {
+    async function render() {
         if (sc_hr.length<40) {
             document.getElementById("plot_w").hidden = false
         } else {
@@ -601,9 +740,11 @@
         let hashrate_sc = document.getElementById("hashrate_sc");
         hashrate_sc.style = "width: 100%; height: 240px;";
         plot(hashrate_sc, [sc_hr]);
+        console.log(pi_data)
+        await plot_pie_chart(pi_data, document.getElementById("rewards_chart"), "BTC");
     }
-    document.getElementById("tab-mining").addEventListener("click", () => {mining_render();}, { once: true });
-    document.getElementById("plot_w").addEventListener("click", () => {mining_render();});
+    document.getElementById("tab-mining").addEventListener("click", () => {render();}, { once: true });
+    document.getElementById("plot_w").addEventListener("click", () => {render();});
     get_updates();
     setInterval(get_updates, 60000);
 </script>
