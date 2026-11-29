@@ -85,6 +85,8 @@
             border: 1px solid hsl(var(--hue, 0) 45% 55% / .7);
             border-radius: 4px;
         }
+        
+        .watched {background: #222; border: 2px solid #fff;}
 
         .block_height {
             margin-bottom: 8px;
@@ -110,7 +112,7 @@
 
     <div class="top_bar">
         <input id="node_url" value="https://proxy.cors.dev/https://testnet5.p2poolv2.org">
-        <input id="search" placeholder="Search (block height / block hash)">
+        <input id="search" placeholder="Search (block height / block hash / btc address)">
     </div>
 
     <div style="padding: 20px;">
@@ -152,9 +154,9 @@
         <canvas id="rewards_chart"></canvas>
         <span style="color:#52d273">P2Pool hashrate</span> <span style="color:#f5a623">Bitcoin hashrate</span><br>
         <button id="plot_w" hidden>The graph still may be plotting. Click me to reload.</button>
-        <span>Bitcoin difficulty hash rate vs. P2Poolv2 for the last two days</span>
+        <span>Bitcoin difficulty hash rate vs. P2Poolv2 for the last 7 days</span>
         <canvas id="hashrate_bitcoin_sc"></canvas>
-        <span>P2poolv2 hash rate for the last two days</span>
+        <span>P2poolv2 hash rate for the last 7 days</span>
         <canvas id="hashrate_sc"></canvas>
     </section>
 
@@ -167,29 +169,40 @@
         </div>
     </section>
 
-    <dialog id="search_popup"
+    <dialog id="share_popup"
         style="background: #222; color: #fff; border: 1px solid #888; border-radius: 8px; padding: 1rem;">
         <div>
-            <h3 id="search_popup_name"></h3>
-            <span id="search_popup_blockhash"></span><br>
-            <span id="search_popup_height"></span><br>
-            <span id="search_popup_validation_status"></span><br>
-            <span id="search_popup_uncles"></span><br>
-            <span id="search_popup_miner_bitcoin_address"></span><br>
-            <span id="search_popup_miner_address"></span><br>
-            <span id="search_popup_share_witness_root"></span><br>
-            <span id="search_popup_bits"></span><br>
-            <span id="search_popup_time"></span><br>
-            <span id="search_popup_bitcoin_block_hash"></span><br>
-            <span id="search_popup_bitcoin_version"></span><br>
-            <span id="search_popup_bitcoin_prev_blockhash"></span><br>
-            <span id="search_popup_bitcoin_merkle_root"></span><br>
-            <span id="search_popup_bitcoin_time"></span><br>
-            <span id="search_popup_bitcoin_bits"></span><br>
-            <span id="search_popup_bitcoin_nonce"></span><br>
-            <button id="close">Close</button>
+            <h3 id="share_popup_name"></h3>
+            <span id="share_popup_blockhash"></span><br>
+            <span id="share_popup_height"></span><br>
+            <span id="share_popup_validation_status"></span><br>
+            <span id="share_popup_uncles"></span><br>
+            <span id="share_popup_miner_bitcoin_address"></span><br>
+            <span id="share_popup_miner_address"></span><br>
+            <span id="share_popup_share_witness_root"></span><br>
+            <span id="share_popup_bits"></span><br>
+            <span id="share_popup_time"></span><br>
+            <span id="share_popup_bitcoin_block_hash"></span><br>
+            <span id="share_popup_bitcoin_version"></span><br>
+            <span id="share_popup_bitcoin_prev_blockhash"></span><br>
+            <span id="share_popup_bitcoin_merkle_root"></span><br>
+            <span id="share_popup_bitcoin_time"></span><br>
+            <span id="share_popup_bitcoin_bits"></span><br>
+            <span id="share_popup_bitcoin_nonce"></span><br>
+            <button id="close_share_popup">Close</button>
         </div>
     </dialog>
+
+    <dialog id="address_popup"
+        style="background: #222; color: #fff; border: 1px solid #888; border-radius: 8px; padding: 1rem;">
+        <div>
+            <h3 id="address_popup_name"></h3>
+            <button id="set_watch_address">Watch address</button><br>
+            <span id="address_popup_coinbase_payout"></span><br>
+            <button id="close_address_popup">Close</button>
+        </div>
+    </dialog>
+
 
 
 </body>
@@ -475,48 +488,77 @@
 </script>
 
 <script> // ui
-    async function lookup(v) {
-        const window = document.getElementById('search_popup');
-        let share = [];
-        if (v.length == 64) {
-            if (v.startsWith("tp2pool1")) {
-                return;
-            } else { // block hash
-                document.getElementById('search_popup_name').innerHTML = "Block: " + v;
-                share = await (await fetch(document.getElementById("node_url").value+`/share?hash=${v}&full=true`)).json();
-            }
-        } else if (!isNaN(parseInt(v))) { // block hight
-            document.getElementById('search_popup_name').innerHTML = "Block: " + v;
-            share = await (await fetch(document.getElementById("node_url").value+`/share?height=${v}&full=true`)).json();
-        }
-        const item = share[0];
-        document.getElementById("search_popup_blockhash").textContent = "Block hash: " + item.blockhash;
-        document.getElementById("search_popup_height").textContent = "Height: " + item.height;
-        document.getElementById("search_popup_validation_status").textContent = "Validation status: " + item.validation_status;
-        document.getElementById("search_popup_uncles").textContent = "Uncles: " + JSON.stringify(item.uncles);
-        document.getElementById("search_popup_miner_bitcoin_address").textContent = "Miner Bitcoin address: " + item.miner_bitcoin_address;
-        document.getElementById("search_popup_miner_address").textContent = "Miner address: " + item.miner_address;
-        document.getElementById("search_popup_share_witness_root").textContent = "Share witness root: " + item.share_witness_root;
-        document.getElementById("search_popup_bits").textContent = "Bits: " + item.bits;
-        document.getElementById("search_popup_time").textContent = "Time: " + item.time;
+    let watch_address = "";
+    let working_address = "";
+    function set_share_popup(item) {
+        document.getElementById("share_popup_blockhash").textContent = "Block hash: " + item.blockhash;
+        document.getElementById("share_popup_height").textContent = "Height: " + item.height;
+        document.getElementById("share_popup_validation_status").textContent = "Validation status: " + item.validation_status;
+        document.getElementById("share_popup_uncles").textContent = "Uncles: " + JSON.stringify(item.uncles);
+        document.getElementById("share_popup_miner_bitcoin_address").textContent = "Miner Bitcoin address: " + item.miner_bitcoin_address;
+        document.getElementById("share_popup_miner_address").textContent = "Miner address: " + item.miner_address;
+        document.getElementById("share_popup_share_witness_root").textContent = "Share witness root: " + item.share_witness_root;
+        document.getElementById("share_popup_bits").textContent = "Bits: " + item.bits;
+        document.getElementById("share_popup_time").textContent = "Time: " + item.time;
 
-        document.getElementById("search_popup_bitcoin_block_hash").textContent = "Bitcoin block hash: " + item.bitcoin_header.block_hash;
-        document.getElementById("search_popup_bitcoin_version").textContent = "Bitcoin version: " + item.bitcoin_header.version;
-        document.getElementById("search_popup_bitcoin_prev_blockhash").textContent = "Bitcoin previous block hash: " + item.bitcoin_header.prev_blockhash;
-        document.getElementById("search_popup_bitcoin_merkle_root").textContent = "Bitcoin merkle root: " + item.bitcoin_header.merkle_root;
-        document.getElementById("search_popup_bitcoin_time").textContent = "Bitcoin time: " + item.bitcoin_header.time;
-        document.getElementById("search_popup_bitcoin_bits").textContent = "Bitcoin bits: " + item.bitcoin_header.bits;
-        document.getElementById("search_popup_bitcoin_nonce").textContent = "Bitcoin nonce: " + item.bitcoin_header.nonce;
+        document.getElementById("share_popup_bitcoin_block_hash").textContent = "Bitcoin block hash: " + item.bitcoin_header.block_hash;
+        document.getElementById("share_popup_bitcoin_version").textContent = "Bitcoin version: " + item.bitcoin_header.version;
+        document.getElementById("share_popup_bitcoin_prev_blockhash").textContent = "Bitcoin previous block hash: " + item.bitcoin_header.prev_blockhash;
+        document.getElementById("share_popup_bitcoin_merkle_root").textContent = "Bitcoin merkle root: " + item.bitcoin_header.merkle_root;
+        document.getElementById("share_popup_bitcoin_time").textContent = "Bitcoin time: " + item.bitcoin_header.time;
+        document.getElementById("share_popup_bitcoin_bits").textContent = "Bitcoin bits: " + item.bitcoin_header.bits;
+        document.getElementById("share_popup_bitcoin_nonce").textContent = "Bitcoin nonce: " + item.bitcoin_header.nonce;
+    }
+    function set_address_popup(metrics) {
+        console.log(metrics)
+        data = [...metrics.matchAll(
+            /coinbase_output\{index="(\d+)",address="([^"]+)"\}\s+([\d.]+)/g
+        )].map(m => ({
+            label: m[2],
+            value: Number(m[3]/100000000),
+            color: `hsl(${hue_hash("", m[2])}, 50%, 50%)`
+        }));
+        const match_pay = data.find(item => item.label === working_address);
+        const pay = match_pay?.value;
         
-        window.showModal(); 
+        document.getElementById("address_popup_coinbase_payout").textContent = "Coinbase payout: " + String(pay) + " BTC";
+    }
+
+    async function lookup(v) {
+        const share_popup_e = document.getElementById('share_popup');
+        const address_popup_e = document.getElementById('address_popup');
+        let api = new get_api(document.getElementById("node_url").value)
+        let share = [];
+        if (v.startsWith("tb1")) {
+            working_address = v;
+            document.getElementById('address_popup_name').innerHTML = "Address: " + v + "<button></button>"; // stop tab auto select
+            let metrics = await api.get_text("/metrics");
+            set_address_popup(metrics);
+            address_popup_e.showModal();
+        } else if (v.length == 64) { // block hash
+            document.getElementById('share_popup_name').innerHTML = "Block: " + v;
+            share = await api.get_json(`/share?hash=${v}&full=true`)
+            set_share_popup(share[0]);
+            share_popup_e.showModal();
+        } else if (!isNaN(parseInt(v))) { // block hight
+            document.getElementById('share_popup_name').innerHTML = "Block: " + v;
+            share = await api.get_json(`/share?height=${v}&full=true`)
+            set_share_popup(share[0]);
+            share_popup_e.showModal();
+        }
+         
     }
     document.getElementById("search").addEventListener("keydown", function (event) {
         if (event.key === "Enter") {
             lookup(document.getElementById("search").value);
         }
     })
-    document.getElementById("close").addEventListener("click", () => {
-        document.getElementById("search_popup").close();
+    document.getElementById("close_share_popup").addEventListener("click", () => {
+        document.getElementById("share_popup").close();
+    });
+
+    document.getElementById("close_address_popup").addEventListener("click", () => {
+        document.getElementById("address_popup").close();
     });
 </script>
 
@@ -528,11 +570,11 @@
             span.textContent = value ?? "--";
             container.append(span, document.createElement("br"));
         }
-        function make_block(share_json, watched) {
+        function make_block(share_json) {
             const block = document.createElement("div");
             block.addEventListener("click", () => { lookup(String(share_json.blockhash)); });
             block.classList.add("block");
-            if (watched) { card.classList.add("watched"); }
+            if (share_json.miner_address == watch_address) { block.classList.add("watched"); }
             block.style.setProperty("--hue", hue_hash(share_json.miner_address, share_json.miner_bitcoin_address));
             const height = document.createElement("div");
             height.className = "block_height";
@@ -560,7 +602,7 @@
         const block_elements = [];
         const uncle_items = [];
         shares.forEach((share, index) => {
-            const block_element = make_block(share, false);
+            const block_element = make_block(share);
             block_elements.push(block_element);
             blocks_container.append(block_element);
             (Array.isArray(share.uncles) ? share.uncles : []).forEach(uncle => { uncle_items.push({ uncle, parentIndex: index }); });
@@ -570,7 +612,7 @@
         shares.forEach((share, index) => {
             const item = uncle_items.find(entry => Number(entry.uncle.height) === Number(share.height));
             if (item) {
-                const uncle_element = make_block(item.uncle, false)
+                const uncle_element = make_block(item.uncle)
                 uncle_elements.push(uncle_element)
                 uncles_container.append(uncle_element)
                 connections.push({ from: item.parentIndex, to: index });
@@ -608,6 +650,10 @@
     ws.on("Share", (data) => {
         shares.unshift(data);
         if (shares.length > 25) { shares.splice(25); }
+        block_visualizer(shares);
+    });
+    document.getElementById("set_watch_address").addEventListener("click", () => {
+        watch_address = working_address;
         block_visualizer(shares);
     });
 </script>
@@ -659,8 +705,8 @@
         pi_data.sort((a, b) => b.value - a.value);
 
         if (!ploted_hr) {
-            for (let i = 40; i >= 0; i--) {
-                const height = candidates[0].height - i * 432;
+            for (let i = 50; i >= 0; i--) {
+                const height = candidates[0].height - i * 1210;
                 if (height < 0) continue;
                 const share = await (await fetch(document.getElementById("node_url").value+`/share?height=${height}&full=true`)).json();
                 const s = Array.isArray(share) ? share[0] : share;
