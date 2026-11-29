@@ -574,7 +574,7 @@
             const block = document.createElement("div");
             block.addEventListener("click", () => { lookup(String(share_json.blockhash)); });
             block.classList.add("block");
-            if (share_json.miner_address == watch_address) { block.classList.add("watched"); }
+            if (share_json.miner_bitcoin_address == watch_address) { block.classList.add("watched"); }
             block.style.setProperty("--hue", hue_hash(share_json.miner_address, share_json.miner_bitcoin_address));
             const height = document.createElement("div");
             height.className = "block_height";
