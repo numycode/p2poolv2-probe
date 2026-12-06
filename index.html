@@ -157,7 +157,8 @@
         <span>Bitcoin difficulty hash rate vs. P2Poolv2 for the last 14 days</span>
         <canvas id="hashrate_bitcoin_sc"></canvas>
         <span>P2poolv2 hash rate for the last 7 days</span>
-        <canvas id="hashrate_sc"></canvas>
+        <canvas id="hashrate_sc"></canvas>'
+        <canvas id="top_25_addr"></canvas>
     </section>
 
     <section role="tabpanel" id="network-panel" aria-labelledby="tab-network" hidden>
@@ -371,7 +372,7 @@
         element.height = 300;
         const w = element.width;
         const h = element.height;
-        const colors = ["#52d273", "#f5a623", "#4aa3df", "#e05252", "#a66cff", "#22b8a8", "#e45ca8", "#9a9a9a"];
+        const colors = ["#52d273", "#f5a623", "#4aa3df", "#e05252", "#a66cff", "#22b8a8", "#e45ca8", "#9a9a9a", "#d4e157", "#ff7043", "#26c6da", "#ab47bc", "#8d6e63", "#ec407a", "#7e57c2", "#66bb6a", "#ffa726", "#29b6f6", "#ef5350", "#78909c", "#c0ca33", "#5c6bc0", "#26a69a", "#ffca28", "#8e24aa"];
         const values = directory.flat().filter(Number.isFinite);
         const max = Math.max(...values, 1) * 1.1;
         ctx.clearRect(0, 0, w, h);
@@ -431,16 +432,12 @@
         const pie_area = side_by_side ? width * 0.55 : width;
         const legend_width = width - pie_area;
 
-        const columns = side_by_side
-            ? (legend_width >= 350 ? 2 : 1)
-            : 1;
+        const columns = side_by_side ? (legend_width >= 350 ? 2 : 1) : 1;
 
         const legend_rows = Math.ceil(items.length / columns);
         const size = Math.min(pie_area, 550);
 
-        const height = side_by_side
-            ? Math.max(size, legend_rows * row_height + padding * 2)
-            : size + legend_rows * row_height + padding * 2;
+        const height = side_by_side ? Math.max(size, legend_rows * row_height + padding * 2) : size + legend_rows * row_height + padding * 2;
 
         canvas.style.display = "block";
         canvas.style.width = "100%";
@@ -480,13 +477,9 @@
 
         const legend_x = side_by_side ? pie_area + padding : padding;
 
-        const legend_y = side_by_side
-            ? Math.max(padding, (height - legend_rows * row_height) / 2)
-            : size + padding;
+        const legend_y = side_by_side ? Math.max(padding, (height - legend_rows * row_height) / 2) : size + padding;
 
-        const column_width = side_by_side
-            ? (legend_width - padding * 2) / columns
-            : (width - padding * 2) / columns;
+        const column_width = side_by_side ? (legend_width - padding * 2) / columns : (width - padding * 2) / columns;
 
         ctx.font = "12px 'Courier New'";
         ctx.textAlign = "left";
@@ -520,6 +513,50 @@
             );
         });
     }
+    function addr_blocks(shares, address, return_block_count = false) {
+        const blocks_per_window = 100;
+        const blocks_by_height = new Map();
+
+        for (const share of shares) {
+            if (!Number.isFinite(share.height)) continue;
+
+            if (!blocks_by_height.has(share.height)) {
+            blocks_by_height.set(share.height, {
+                group: Math.floor(share.height / blocks_per_window),
+                rate: difficulty_to_hashrate(to_difficulty(share.bits), 10) / 1e12,
+                found: false
+            });
+            }
+
+            if (share.miner_bitcoin_address === address || share.miner_address === address) {
+            blocks_by_height.get(share.height).found = true;
+            }
+        }
+
+        const groups = new Map();
+
+        for (const block of blocks_by_height.values()) {
+            const group = groups.get(block.group) ?? [0, 0, 0];
+            group[0]++;
+            group[1] += Number(block.found);
+            group[2] += block.rate;
+            groups.set(block.group, group);
+        }
+
+        if (!groups.size) return [];
+
+        const first_group = Math.min(...groups.keys());
+        const last_group = Math.max(...groups.keys());
+
+        return Array.from({ length: last_group - first_group + 1 }, (_, i) => {
+            const [total, found, network_rate] = groups.get(first_group + i) ?? [0, 0, 0];
+
+            if (return_block_count) return found;
+            return total && found ? (network_rate / total) * (found / total) : 0;
+        });
+
+    }
+
 
 </script>
 
@@ -531,8 +568,8 @@
         const veil = document.createElement("div");
         Object.assign(veil.style, {position: "fixed", inset: "0", background: "rgba(0, 0, 0, 0.8)", color: "white", display: "grid", placeItems: "center", zIndex: "9999", fontSize: "1.5vw"});
         const veil_text = document.createElement("div");
+        veil_text.textContent = "initializing...";
         document.body.append(veil);
-
         node_url = (await store.get("node_url")) || "";
         if (node_url == "") { 
             veil.innerHTML=`<span style=position:fixed;font-size:14px;left:${document.getElementById("node_url").getBoundingClientRect().right+8}px;top:${document.getElementById("node_url").getBoundingClientRect().top}px><-- Please set a node.<br> Here are some public ones for testnet 5 if you do not know one. <br>https://proxy.cors.dev/https://testnet5.p2poolv2.org<br>https://proxy.cors.dev/http://172.245.254.72</span>`
@@ -550,6 +587,7 @@
             node_url = document.getElementById("node_url").value
             veil.append(veil_text);
         } else {
+            veil.append(veil_text);
             node_url = document.getElementById("node_url").value
             try {
                 const res = await fetch(document.getElementById("node_url").value+"/peers");
@@ -625,52 +663,8 @@
         const match_pay = data.find(item => item.label === working_address);
         const pay = match_pay?.value;
 
-
-
-        const blocks_by_height = new Map();
-
-        for (const s of shares) {
-            if (!Number.isFinite(s.height)) continue;
-
-            if (!blocks_by_height.has(s.height)) {
-                blocks_by_height.set(s.height, {
-                group: Math.floor(s.height / 500),
-                rate: difficulty_to_hashrate(to_difficulty(s.bits), 10) / 1e12,
-                found: false
-                });
-            }
-
-            if (s.miner_address === working_address || s.bitcoin_address === working_address) {
-                blocks_by_height.get(s.height).found = true;
-            }
-        }
-
-        const groups = new Map();
-
-        for (const block of blocks_by_height.values()) {
-        const group = groups.get(block.group) ?? { total: 0, found: 0, network_rate: 0 };
-        group.total++;
-        group.found += Number(block.found);
-        group.network_rate += block.rate;
-        groups.set(block.group, group);
-        }
-
-        const first_group = Math.min(...groups.keys());
-        const last_group = Math.max(...groups.keys());
-
-        const windows = Array.from({ length: last_group - first_group + 1 }, (_, i) =>
-        groups.get(first_group + i) ?? { total: 0, found: 0, network_rate: 0 }
-        );
-
-        const pool_share_per_100 = windows.map(group => group.found);
-        const hash_rate_per_100 = windows.map(group =>
-        group.total && group.found
-            ? (group.network_rate / group.total) * (group.found / group.total)
-            : 0
-        );
-        console.log(hash_rate_per_100)
-        plot(document.getElementById("address_hash_rate"), [hash_rate_per_100]);
-        plot(document.getElementById("address_pool_percentage_share"), [pool_share_per_100]);
+        plot(document.getElementById("address_hash_rate"), [addr_blocks(shares, working_address)]);
+        plot(document.getElementById("address_pool_percentage_share"), [addr_blocks(shares, working_address, true)]);
 
         document.getElementById("address_popup_coinbase_payout").textContent = "Coinbase payout: " + String(pay) + " BTC";
     }
@@ -829,8 +823,9 @@
     let ploted_hr = false;
     let ploted_map = false;
     let pi_data;
-    const bitcoin_hr = [];
-    const sc_hr = [];
+    let bitcoin_hr = [];
+    let sc_hr = [];
+    let top_25_hr = [];
     async function get_updates() {
 
         let api = new get_api(document.getElementById("node_url").value)
@@ -872,14 +867,42 @@
         pi_data.sort((a, b) => b.value - a.value);
 
         if (!ploted_hr) {
-            for (let i = candidates[0].height; i >= candidates[0].height - 127007; i -= 100) {
-                console.log(shares);
-                const s = shares.find(s => s.height === i);
-                if (!s) continue;
-                
-                sc_hr.push(difficulty_to_hashrate(to_difficulty(s.bits), 10) / 1e12)
-                bitcoin_hr.push(difficulty_to_hashrate(to_difficulty(s.bitcoin_header.bits), 600) / 1e12)
+            const blocks_by_height = new Map(shares.map(s => [s.height, s]));
+            const groups = new Map();
+
+            for (const s of blocks_by_height.values()) {
+                const group_number = Math.floor(s.height / 100);
+                const group = groups.get(group_number) ?? [0, 0, 0];
+
+                group[0]++;
+                group[1] += difficulty_to_hashrate(to_difficulty(s.bits), 10) / 1e12;
+                group[2] += difficulty_to_hashrate(to_difficulty(s.bitcoin_header.bits), 600) / 1e12;
+                groups.set(group_number, group);
             }
+
+            const first = Math.min(...groups.keys());
+            const last = Math.max(...groups.keys());
+            const windows = Array.from({ length: last - first + 1 }, (_, i) =>
+            groups.get(first + i) ?? [0, 0, 0]
+            );
+
+            sc_hr = windows.map(([count, rate]) => count ? rate / count : 0);
+            bitcoin_hr = windows.map(([count, , rate]) => count ? rate / count : 0);
+
+
+            const rates_by_address = [...new Set(shares.map(s => s.miner_bitcoin_address).filter(Boolean))]
+            .map(address => ({
+                address,
+                rates: addr_blocks(shares, address)
+            }));
+
+            top_25_hr = Array.from({ length: 25 }, (_, rank) =>
+            rates_by_address[0].rates.map((_, i) =>
+                rates_by_address
+                .map(entry => entry.rates[i] ?? 0)
+                .sort((a, b) => b - a)[rank] ?? 0
+            )
+            );
             ploted_hr = true;
         }
 
@@ -949,6 +972,10 @@
         hashrate_bitcoin_sc.style = "width: 100%; height: 240px;";
         plot(hashrate_bitcoin_sc, [sc_hr, bitcoin_hr]);
 
+        console.log(top_25_hr)
+        let top_25_addr = document.getElementById("top_25_addr");
+        top_25_addr.style = "width: 100%; height: 240px;";
+        plot(top_25_addr, top_25_hr);
         let hashrate_sc = document.getElementById("hashrate_sc");
         hashrate_sc.style = "width: 100%; height: 240px;";
         plot(hashrate_sc, [sc_hr]);
