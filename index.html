@@ -551,6 +551,13 @@
             veil.append(veil_text);
         } else {
             node_url = document.getElementById("node_url").value
+            try {
+                const res = await fetch(document.getElementById("node_url").value+"/peers");
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            } catch (e) {
+                document.getElementById("node_url").value = e;
+                store.clear();
+            }
         }
 
         shares = (await store.get("shares")) || [];
