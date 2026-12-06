@@ -112,7 +112,7 @@
 
     <div class="top_bar">
         <input id="node_url" value="https://proxy.cors.dev/https://testnet5.p2poolv2.org" style="z-index: 10000;">
-        <input id="search" placeholder="Search (block height / block hash / btc address)">
+        <input id="search" placeholder="Search (block height / block hash / addresses)">
     </div>
 
     <div style="padding: 20px;">
@@ -142,6 +142,9 @@
             <span id="mean_block_time" class="item">mean_block_time</span>
             <span id="effort" class="item">Effort </span>
             <span id="blocks_found" class="item">Blocks Found </span>
+
+
+
             <span id="share_maturity" class="item"><span class="label">Share maturity: </span>6,048</span>
             <span id="share_window" class="item"><span class="label">In PPLNS window: </span>6,048 - 127,007
                 (120,960)</span>
@@ -156,8 +159,9 @@
         <button id="plot_w" hidden>The graph still may be plotting. Click me to reload.</button>
         <span>Bitcoin difficulty hash rate vs. P2Poolv2 for the last 14 days</span>
         <canvas id="hashrate_bitcoin_sc"></canvas>
-        <span>P2poolv2 hash rate for the last 7 days</span>
-        <canvas id="hashrate_sc"></canvas>'
+        <span>P2poolv2 hash rate for the last 14 days</span>
+        <canvas id="hashrate_sc"></canvas>
+        <span>Top 25 addresses last 14 days</span>
         <canvas id="top_25_addr"></canvas>
     </section>
 
@@ -514,7 +518,7 @@
         });
     }
     function addr_blocks(shares, address, return_block_count = false) {
-        const blocks_per_window = 100;
+        const blocks_per_window = 500;
         const blocks_by_height = new Map();
 
         for (const share of shares) {
