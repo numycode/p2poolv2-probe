@@ -169,8 +169,8 @@
         </div>
     </section>
 
-    <dialog id="share_popup" style="background: #222; color: #fff; border: 1px solid #888; border-radius: 8px; padding: 1rem;">
-        <div>
+    <dialog id="share_popup" closedby="any" style="background: #222; color: #fff; border: 1px solid #888; border-radius: 8px; padding: 1rem;">
+        <div id="share_popup_dev">
             <h3 id="share_popup_name"></h3>
             <span id="share_popup_blockhash"></span><br>
             <span id="share_popup_height"></span><br>
@@ -706,6 +706,9 @@
     document.getElementById("close_address_popup").addEventListener("click", () => {
         document.getElementById("address_popup").close();
     });
+
+    document.getElementById("share_popup").addEventListener('click', () => document.getElementById("share_popup").close());
+    document.getElementById("share_popup_dev").addEventListener('click', (event) => event.stopPropagation());
 </script>
 
 <script type="module"> // block_visualizer
