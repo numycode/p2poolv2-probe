@@ -625,22 +625,24 @@
         const match_pay = data.find(item => item.label === working_address);
         const pay = match_pay?.value;
 
+
+
         const blocks_by_height = new Map();
 
         for (const s of shares) {
-        if (!Number.isFinite(s.height)) continue;
+            if (!Number.isFinite(s.height)) continue;
 
-        if (!blocks_by_height.has(s.height)) {
-            blocks_by_height.set(s.height, {
-            group: Math.floor(s.height / 500),
-            rate: difficulty_to_hashrate(to_difficulty(s.bits), 10) / 1e12,
-            found: false
-            });
-        }
+            if (!blocks_by_height.has(s.height)) {
+                blocks_by_height.set(s.height, {
+                group: Math.floor(s.height / 500),
+                rate: difficulty_to_hashrate(to_difficulty(s.bits), 10) / 1e12,
+                found: false
+                });
+            }
 
-        if (s.miner_bitcoin_address === working_address) {
-            blocks_by_height.get(s.height).found = true;
-        }
+            if (s.miner_address === working_address || s.bitcoin_address === working_address) {
+                blocks_by_height.get(s.height).found = true;
+            }
         }
 
         const groups = new Map();
@@ -682,7 +684,13 @@
         address_popup_e.close();
         let api = new get_api(document.getElementById("node_url").value)
         let share = [];
-        if (v.startsWith("tb1")) {
+        if (v.startsWith("tb")) { // bitcoin addr
+            working_address = v;
+            document.getElementById('address_popup_name').innerHTML = "Address: " + v + "<button></button>"; // stop tab auto select
+            let metrics = await api.get_text("/metrics");
+            address_popup_e.showModal();
+            set_address_popup(metrics);
+        } else if (v.startsWith("tp2pool")) {
             working_address = v;
             document.getElementById('address_popup_name').innerHTML = "Address: " + v + "<button></button>"; // stop tab auto select
             let metrics = await api.get_text("/metrics");
