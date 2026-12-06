@@ -111,7 +111,7 @@
 <body>
 
     <div class="top_bar">
-        <input id="node_url" value="https://proxy.cors.dev/https://testnet5.p2poolv2.org">
+        <input id="node_url" value="https://proxy.cors.dev/https://testnet5.p2poolv2.org" style="z-index: 10000;">
         <input id="search" placeholder="Search (block height / block hash / btc address)">
     </div>
 
@@ -154,7 +154,7 @@
         <canvas id="rewards_chart"></canvas>
         <span style="color:#52d273">P2Pool hashrate</span> <span style="color:#f5a623">Bitcoin hashrate</span><br>
         <button id="plot_w" hidden>The graph still may be plotting. Click me to reload.</button>
-        <span>Bitcoin difficulty hash rate vs. P2Poolv2 for the last 7 days</span>
+        <span>Bitcoin difficulty hash rate vs. P2Poolv2 for the last 14 days</span>
         <canvas id="hashrate_bitcoin_sc"></canvas>
         <span>P2poolv2 hash rate for the last 7 days</span>
         <canvas id="hashrate_sc"></canvas>
@@ -169,8 +169,7 @@
         </div>
     </section>
 
-    <dialog id="share_popup"
-        style="background: #222; color: #fff; border: 1px solid #888; border-radius: 8px; padding: 1rem;">
+    <dialog id="share_popup" style="background: #222; color: #fff; border: 1px solid #888; border-radius: 8px; padding: 1rem;">
         <div>
             <h3 id="share_popup_name"></h3>
             <span id="share_popup_blockhash"></span><br>
@@ -193,11 +192,15 @@
         </div>
     </dialog>
 
-    <dialog id="address_popup"
-        style="background: #222; color: #fff; border: 1px solid #888; border-radius: 8px; padding: 1rem;">
+    <dialog id="address_popup" style="background:#222;color:#fff;border:1px solid #888;padding:1rem;box-sizing:border-box;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;border-radius:0;">
+
         <div>
             <h3 id="address_popup_name"></h3>
             <button id="set_watch_address">Watch address</button><br>
+            <spam>Average hash rate per 500 blocks</spam>
+            <canvas id="address_hash_rate" style="display:block;width:100%;height:100%;"></canvas>
+            <spam>Average network share % per 500 blocks</spam>
+            <canvas id="address_pool_percentage_share" style="display:block;width:100%;height:100%;"></canvas>
             <span id="address_popup_coinbase_payout"></span><br>
             <button id="close_address_popup">Close</button>
         </div>
@@ -304,6 +307,40 @@
             return response.text();
         }
     }
+
+    const store = {
+        db: null,
+
+        async init() {
+            if (this.db) return this.db;
+            this.db = await new Promise((res, rej) => {
+                const r = indexedDB.open("MyStorage", 1);
+                r.onupgradeneeded = () => r.result.createObjectStore("data");
+                r.onsuccess = () => res(r.result);
+                r.onerror = () => rej(r.error);
+            });
+            return this.db;
+        },
+
+        async run(mode, fn) {
+            const db = await this.init();
+            return new Promise((res, rej) => {
+                const tx = db.transaction("data", mode);
+                const req = fn(tx.objectStore("data"));
+                if (!req) return tx.oncomplete = () => res(true);
+                req.onsuccess = () => res(req.result);
+                req.onerror = () => rej(req.error);
+            });
+        },
+
+        set: (key, value) => store.run("readwrite", s => s.put(value, key)),
+        get: key => store.run("readonly", s => s.get(key)),
+        delete: key => store.run("readwrite", s => s.delete(key)),
+        clear: () => store.run("readwrite", s => s.clear()),
+        keys: () => store.run("readonly", s => s.getAllKeys()),
+        has: async key => (await Store.get(key)) !== undefined
+    };
+
 </script>
 
 <script> // helper func
@@ -484,7 +521,61 @@
         });
     }
 
+</script>
 
+<script>
+    let done_loading;
+    const loading = new Promise(resolve => {done_loading = resolve;});
+    let shares = [];
+    (async () => {
+        const veil = document.createElement("div");
+        Object.assign(veil.style, {position: "fixed", inset: "0", background: "rgba(0, 0, 0, 0.8)", color: "white", display: "grid", placeItems: "center", zIndex: "9999", fontSize: "1.5vw"});
+        const veil_text = document.createElement("div");
+        document.body.append(veil);
+
+        node_url = (await store.get("node_url")) || "";
+        if (node_url == "") { 
+            veil.innerHTML=`<span style=position:fixed;font-size:14px;left:${document.getElementById("node_url").getBoundingClientRect().right+8}px;top:${document.getElementById("node_url").getBoundingClientRect().top}px><-- Please set a node.<br> Here are some public ones for testnet 5 if you do not know one. <br>https://proxy.cors.dev/https://testnet5.p2poolv2.org<br>https://proxy.cors.dev/http://172.245.254.72</span>`
+            while (true) {
+                try {
+                    await new Promise(resolve => veil.append(Object.assign(document.createElement("button"), { id: "set_node", textContent: "Start syncing!", onclick() { this.remove(); resolve(); } })));
+                    const res = await fetch(document.getElementById("node_url").value+"/peers");
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+                    break;
+                } catch (e) {
+                    document.getElementById("node_url").value = e;
+                }
+            }
+            await store.set("node_url", document.getElementById("node_url").value);
+            node_url = document.getElementById("node_url").value
+            veil.append(veil_text);
+        } else {
+            node_url = document.getElementById("node_url").value
+        }
+
+        shares = (await store.get("shares")) || [];
+        console.log(shares)
+        const node = new get_api(document.getElementById("node_url").value);
+        const candidates = (await node.get_json("/candidates")).shares || [];
+        const latest_height = candidates[0].height;
+        const saved_height = shares.length ? Math.max(...shares.map(s => s.height)) : latest_height - 127007;
+        console.log(latest_height);
+        if (latest_height - saved_height >= 100) {
+            for (let height_to = latest_height; height_to > saved_height; height_to -= 100) {
+                veil_text.textContent = "Syncing block headers from " + saved_height + " to " + latest_height + " (" + Math.abs((((saved_height-height_to) / (saved_height-latest_height))-1)*100).toFixed(2) + "%)";
+                const headers = (await node.get_json(`/share_headers?num=100&to=${height_to}`)).headers || [];
+                shares.push(...headers.map((h, i) => ({...h, height: height_to - i})));
+                await new Promise(resolve => setTimeout(resolve, 100));
+            }
+        }
+
+        const cutoff_height = latest_height - 127007;
+        shares = [...new Map(shares.map(s => [s.height, s])).values()].filter(s => s.height >= cutoff_height);
+
+        await store.set("shares", shares);
+        veil.remove();
+        done_loading();
+    })();
 </script>
 
 <script> // ui
@@ -497,6 +588,12 @@
         document.getElementById("share_popup_uncles").textContent = "Uncles: " + JSON.stringify(item.uncles);
         document.getElementById("share_popup_miner_bitcoin_address").textContent = "Miner Bitcoin address: " + item.miner_bitcoin_address;
         document.getElementById("share_popup_miner_address").textContent = "Miner address: " + item.miner_address;
+
+        document.getElementById("share_popup_miner_bitcoin_address")  .addEventListener("click", () => lookup(item.miner_bitcoin_address));
+        document.getElementById("share_popup_miner_address")  .addEventListener("click", () => lookup(item.miner_address));
+        document.getElementById("share_popup_miner_bitcoin_address").style.textDecoration = "underline";
+        document.getElementById("share_popup_miner_address").style.textDecoration = "underline";
+
         document.getElementById("share_popup_share_witness_root").textContent = "Share witness root: " + item.share_witness_root;
         document.getElementById("share_popup_bits").textContent = "Bits: " + item.bits;
         document.getElementById("share_popup_time").textContent = "Time: " + item.time;
@@ -520,21 +617,70 @@
         }));
         const match_pay = data.find(item => item.label === working_address);
         const pay = match_pay?.value;
-        
+
+        const blocks_by_height = new Map();
+
+        for (const s of shares) {
+        if (!Number.isFinite(s.height)) continue;
+
+        if (!blocks_by_height.has(s.height)) {
+            blocks_by_height.set(s.height, {
+            group: Math.floor(s.height / 500),
+            rate: difficulty_to_hashrate(to_difficulty(s.bits), 10) / 1e12,
+            found: false
+            });
+        }
+
+        if (s.miner_bitcoin_address === working_address) {
+            blocks_by_height.get(s.height).found = true;
+        }
+        }
+
+        const groups = new Map();
+
+        for (const block of blocks_by_height.values()) {
+        const group = groups.get(block.group) ?? { total: 0, found: 0, network_rate: 0 };
+        group.total++;
+        group.found += Number(block.found);
+        group.network_rate += block.rate;
+        groups.set(block.group, group);
+        }
+
+        const first_group = Math.min(...groups.keys());
+        const last_group = Math.max(...groups.keys());
+
+        const windows = Array.from({ length: last_group - first_group + 1 }, (_, i) =>
+        groups.get(first_group + i) ?? { total: 0, found: 0, network_rate: 0 }
+        );
+
+        const pool_share_per_100 = windows.map(group => group.found);
+        const hash_rate_per_100 = windows.map(group =>
+        group.total && group.found
+            ? (group.network_rate / group.total) * (group.found / group.total)
+            : 0
+        );
+        console.log(hash_rate_per_100)
+        plot(document.getElementById("address_hash_rate"), [hash_rate_per_100]);
+        plot(document.getElementById("address_pool_percentage_share"), [pool_share_per_100]);
+
         document.getElementById("address_popup_coinbase_payout").textContent = "Coinbase payout: " + String(pay) + " BTC";
     }
 
     async function lookup(v) {
+        document.getElementById("address_popup").close();
+        document.getElementById("share_popup").close();
         const share_popup_e = document.getElementById('share_popup');
         const address_popup_e = document.getElementById('address_popup');
+        share_popup_e.close();
+        address_popup_e.close();
         let api = new get_api(document.getElementById("node_url").value)
         let share = [];
         if (v.startsWith("tb1")) {
             working_address = v;
             document.getElementById('address_popup_name').innerHTML = "Address: " + v + "<button></button>"; // stop tab auto select
             let metrics = await api.get_text("/metrics");
-            set_address_popup(metrics);
             address_popup_e.showModal();
+            set_address_popup(metrics);
         } else if (v.length == 64) { // block hash
             document.getElementById('share_popup_name').innerHTML = "Block: " + v;
             share = await api.get_json(`/share?hash=${v}&full=true`)
@@ -601,7 +747,7 @@
 
         const block_elements = [];
         const uncle_items = [];
-        shares.forEach((share, index) => {
+        shares_newest.forEach((share, index) => {
             const block_element = make_block(share);
             block_elements.push(block_element);
             blocks_container.append(block_element);
@@ -609,7 +755,7 @@
         });
         const uncle_elements = [];
         const connections = [];
-        shares.forEach((share, index) => {
+        shares_newest.forEach((share, index) => {
             const item = uncle_items.find(entry => Number(entry.uncle.height) === Number(share.height));
             if (item) {
                 const uncle_element = make_block(item.uncle)
@@ -644,18 +790,21 @@
     }
     let api = new get_api(document.getElementById("node_url").value)
     let ws = new ws_api(document.getElementById("node_url").value.replace(/^.*http(s?:\/\/)/i, "ws$1")+"/ws");
-    let shares = (await api.get_json("/candidates")).shares || [];
-    ws.connect()
-    block_visualizer();
-    ws.on("Share", (data) => {
-        shares.unshift(data);
-        if (shares.length > 25) { shares.splice(25); }
-        block_visualizer(shares);
-    });
-    document.getElementById("set_watch_address").addEventListener("click", () => {
-        watch_address = working_address;
-        block_visualizer(shares);
-    });
+    let shares_newest = (await api.get_json("/candidates")).shares || [];
+    (async function() {
+        await loading;
+        ws.connect()
+        block_visualizer();
+        ws.on("Share", (data) => {
+            shares_newest.unshift(data);
+            if (shares_newest.length > 25) { shares_newest.splice(25); }
+            block_visualizer(shares_newest);
+        });
+        document.getElementById("set_watch_address").addEventListener("click", () => {
+            watch_address = working_address;
+            block_visualizer(shares_newest);
+        });
+    })();
 </script>
 
 <script type="module"> // statistics updates
@@ -705,12 +854,11 @@
         pi_data.sort((a, b) => b.value - a.value);
 
         if (!ploted_hr) {
-            for (let i = 50; i >= 0; i--) {
-                const height = candidates[0].height - i * 1210;
-                if (height < 0) continue;
-                const share = await (await fetch(document.getElementById("node_url").value+`/share?height=${height}&full=true`)).json();
-                const s = Array.isArray(share) ? share[0] : share;
-                if (!s?.bitcoin_header?.bits) continue;
+            for (let i = candidates[0].height; i >= candidates[0].height - 127007; i -= 100) {
+                console.log(shares);
+                const s = shares.find(s => s.height === i);
+                if (!s) continue;
+                
                 sc_hr.push(difficulty_to_hashrate(to_difficulty(s.bits), 10) / 1e12)
                 bitcoin_hr.push(difficulty_to_hashrate(to_difficulty(s.bitcoin_header.bits), 600) / 1e12)
             }
@@ -791,6 +939,10 @@
     }
     document.getElementById("tab-mining").addEventListener("click", () => {render();}, { once: true });
     document.getElementById("plot_w").addEventListener("click", () => {render();});
-    get_updates();
-    setInterval(get_updates, 60000);
+
+    (async function() {
+        await loading;
+        get_updates();
+        setInterval(get_updates, 60000);
+    })();
 </script>
