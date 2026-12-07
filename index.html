@@ -570,7 +570,6 @@
     let shares = [];
     const about_text = "After the initial sync, it should not take very long to open the webpage. While you're waiting for it to sync: The block visualizer on the upper half of the screen is colored by the hashed addresses modulated by 360. You can click on the blocks to see more info about each block When you click on the address linked in the block, you can see the history of each address and highlight the blocks mined by that address. You can close the window by pressing escape, the close button, or clicking out of the menu. You can also explore the three main tabs to see mining history, a visualizer of where all the nodes are around the world, and other info. Finally, you can use the search box in the upper right-hand corner to find specific blocks or addresses and see details about them.";
     (async () => {
-        store.clear();
         const veil = document.createElement("div");
         Object.assign(veil.style, {position: "fixed", inset: "0", background: "rgba(0, 0, 0, 0.8)", color: "white", display: "grid", placeItems: "center", zIndex: "9999", fontSize: "1.5vw"});
         const veil_text = document.createElement("div");
